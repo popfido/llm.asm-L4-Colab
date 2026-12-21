@@ -7112,7 +7112,7 @@ prepare_imma_weights:
     jne .next
     cmp dword [r13+tensor.experts],1
     jne .next
-    cmp dword [r13+tensor.k],4096
+    cmp dword [r13+tensor.k],8192
     ja .next
     test dword [r13+tensor.k],255
     jnz .next
@@ -7168,6 +7168,46 @@ prepare_imma_weights:
     inc r12
     cmp r12,[tensor_count]
     jb .pack
+    ; Propagate planar IMMA pointers to row-contiguous slices in extra_tensors[].
+    xor r12d,r12d
+    mov r13,extra_tensors
+.prop_extra:
+    cmp r12,[extra_tensor_count]
+    jae .prop_done
+    cmp dword [r13+tensor.type],8
+    jne .prop_next
+    cmp qword [r13+tensor.imma],0
+    jne .prop_next
+    xor r14d,r14d
+    mov r15,tensor_index
+.prop_find:
+    cmp r14,[tensor_count]
+    jae .prop_next
+    mov rcx,[r15+tensor.imma]
+    test rcx,rcx
+    jz .prop_find_next
+    mov rax,[r13+tensor.row]
+    cmp rax,[r15+tensor.row]
+    jne .prop_find_next
+    mov rax,[r13+tensor.offset]
+    sub rax,[r15+tensor.offset]
+    jb .prop_find_next
+    mov rdx,rax
+    add rdx,[r13+tensor.bytes]
+    cmp rdx,[r15+tensor.bytes]
+    ja .prop_find_next
+    add rcx,rax
+    mov [r13+tensor.imma],rcx
+    jmp .prop_next
+.prop_find_next:
+    add r15,tensor_size
+    inc r14
+    jmp .prop_find
+.prop_next:
+    add r13,tensor_size
+    inc r12
+    jmp .prop_extra
+.prop_done:
 %ifdef SASS_SM120
 %ifndef NO_P20_AB_FUSE
     mov esi,ALPHA
